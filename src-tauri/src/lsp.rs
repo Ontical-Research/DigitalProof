@@ -99,7 +99,7 @@ impl LspClient {
     /// Returns parsed JSON-RPC messages via the callback.
     pub fn read_messages<F>(stdout: std::process::ChildStdout, mut on_message: F)
     where
-        F: FnMut(Value),
+        F: FnMut(&Value),
     {
         let mut reader = BufReader::new(stdout);
         let mut headers = String::new();
@@ -149,7 +149,7 @@ impl LspClient {
             match serde_json::from_slice::<Value>(&body) {
                 Ok(msg) => {
                     debug!("← {}", msg.get("method").unwrap_or(&json!("response")));
-                    on_message(msg);
+                    on_message(&msg);
                 }
                 Err(e) => {
                     warn!("Failed to parse LSP message: {}", e);

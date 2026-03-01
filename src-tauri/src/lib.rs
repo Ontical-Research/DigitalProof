@@ -14,8 +14,12 @@ struct AppState {
     lsp_client: Arc<Mutex<Option<LspClient>>>,
     /// URI of the virtual document we send to the LSP
     doc_uri: String,
+    /// Language ID for didOpen
+    language_id: String,
     /// Document version counter
     doc_version: Arc<std::sync::atomic::AtomicI64>,
+    /// Whether didOpen has been sent for the current document
+    doc_opened: Arc<std::sync::atomic::AtomicBool>,
 }
 
 // ── Configuration ─────────────────────────────────────────────────────
@@ -53,6 +57,9 @@ async fn start_lsp(app: AppHandle) -> Result<(), String> {
 
     client.send_request("initialize", lsp::initialize_params()).await?;
 
+    // Channel to signal when initialize response arrives
+    let (init_tx, init_rx) = std::sync::mpsc::channel::<()>();
+
     // Start reading messages in a background thread
     let stdout = client.take_stdout()
         .ok_or("Failed to take LSP stdout")?;
@@ -61,8 +68,16 @@ async fn start_lsp(app: AppHandle) -> Result<(), String> {
     let app_handle = app.clone();
 
     std::thread::spawn(move || {
+        let mut init_tx = Some(init_tx);
         LspClient::read_messages(stdout, |msg| {
-            handle_lsp_message(&app_handle, &token_types, msg);
+            handle_lsp_message(&app_handle, &token_types, &msg);
+
+            // Signal if this was the initialize response
+            if msg.get("result").and_then(|r| r.get("capabilities")).is_some() {
+                if let Some(tx) = init_tx.take() {
+                    let _ = tx.send(());
+                }
+            }
         });
 
         // If we get here, the LSP server died
@@ -73,8 +88,43 @@ async fn start_lsp(app: AppHandle) -> Result<(), String> {
     });
 
     // Store client
-    let mut lock = state.lsp_client.lock().await;
-    *lock = Some(client);
+    {
+        let mut lock = state.lsp_client.lock().await;
+        *lock = Some(client);
+    }
+
+    // Wait for initialize response (timeout after 10s)
+    let received = tokio::task::spawn_blocking(move || {
+        init_rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok()
+    }).await.unwrap_or(false);
+
+    if !received {
+        return Err("LSP server did not respond to initialize within 10s".to_string());
+    }
+
+    // Send initialized notification
+    {
+        let lock = state.lsp_client.lock().await;
+        if let Some(client) = lock.as_ref() {
+            client.send_notification("initialized", json!({})).await?;
+        }
+    }
+
+    // Send didOpen for the virtual document
+    {
+        let lock = state.lsp_client.lock().await;
+        if let Some(client) = lock.as_ref() {
+            client.send_notification("textDocument/didOpen", json!({
+                "textDocument": {
+                    "uri": state.doc_uri,
+                    "languageId": state.language_id,
+                    "version": 1,
+                    "text": "",
+                }
+            })).await?;
+            state.doc_opened.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
 
     Ok(())
 }
@@ -116,7 +166,7 @@ async fn document_changed(app: AppHandle, content: String) -> Result<(), String>
 fn handle_lsp_message(
     app: &AppHandle,
     token_types: &Arc<Mutex<Vec<String>>>,
-    msg: serde_json::Value,
+    msg: &serde_json::Value,
 ) {
     // Is it a response (has "id" and "result")?
     if let Some(result) = msg.get("result") {
@@ -170,9 +220,6 @@ fn handle_initialize_response(
     }).ok();
 
     log::info!("LSP initialize complete");
-
-    // We need to send `initialized` — but we need the client for that.
-    // This is handled by the frontend requesting document_changed after seeing "connected".
 }
 
 fn handle_semantic_tokens_response(
@@ -200,13 +247,16 @@ fn handle_semantic_tokens_response(
 pub fn run() {
     env_logger::init();
 
-    let doc_uri = "file:///untitled.lean".to_string();
+    let doc_uri = "file:///untitled".to_string();
+    let language_id = doc_language_id();
 
     tauri::Builder::default()
         .manage(AppState {
             lsp_client: Arc::new(Mutex::new(None)),
             doc_uri,
+            language_id,
             doc_version: Arc::new(std::sync::atomic::AtomicI64::new(1)),
+            doc_opened: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         })
         .invoke_handler(tauri::generate_handler![start_lsp, document_changed])
         .run(tauri::generate_context!())
