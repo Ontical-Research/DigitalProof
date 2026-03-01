@@ -10,7 +10,6 @@
     "beforeBuildCommand": "npm run build"
   },
   "app": {
-    "title": "DigitalProof",
     "windows": [
       {
         "title": "DigitalProof",
