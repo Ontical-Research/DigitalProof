@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <!-- Setup overlay (shown during first-run Lean/Mathlib install) -->
     <div id="setup-overlay">
       <div id="setup-content">
         <h2>Setting up DigitalProof</h2>
@@ -14,14 +15,150 @@
         <div id="setup-progress-bar">
           <div id="setup-progress-fill"></div>
         </div>
-        <pre id="setup-log"></pre>
+        <pre id="setup-log" aria-live="polite" aria-label="Setup log"></pre>
       </div>
     </div>
-    <div id="editor" style="display:none"></div>
-    <div id="status-bar" style="display:none">
-      <span id="lsp-status">LSP: connecting...</span>
-      <span id="cursor-pos"></span>
+
+    <!-- Main application (hidden until setup completes) -->
+    <div id="app" style="display:none" role="application" aria-label="DigitalProof proof workshop">
+
+      <!-- Header -->
+      <header id="app-header" role="banner">
+        <span class="app-name" aria-label="DigitalProof">DigitalProof</span>
+        <div class="header-controls">
+          <button id="sync-folds-btn" type="button" title="Mirror fold states between columns">
+            Sync Folds
+          </button>
+          <span id="lsp-badge"
+                class="lsp-badge lsp-badge--disconnected"
+                role="status"
+                aria-live="polite"
+                aria-label="LSP status: Disconnected">
+            Disconnected
+          </span>
+        </div>
+      </header>
+
+      <!-- Two-column main area -->
+      <main id="main-columns" role="main">
+
+        <!-- Left: Prose column -->
+        <section id="prose-column"
+                 aria-label="Proof narrative"
+                 tabindex="0">
+          <div id="prose-panel"
+               role="tree"
+               aria-label="Proof blocks"
+               aria-multiselectable="false">
+            <!-- Prose blocks injected by prose.js -->
+            <div class="empty-state" id="prose-empty-state">
+              <p>Start writing a proof to see the narrative here.</p>
+            </div>
+          </div>
+          <!-- Pinned goal footer -->
+          <footer id="goal-footer"
+                  aria-label="Current proof goal"
+                  aria-live="polite">
+            <span class="goal-footer-label">Goal</span>
+            <div id="goal-footer-content" class="goal-text">
+              No active goal
+            </div>
+          </footer>
+        </section>
+
+        <!-- Vertical resize handle between prose and lean columns -->
+        <div id="col-resize-handle"
+             class="resize-handle resize-handle--col"
+             role="separator"
+             aria-label="Resize prose and proof columns"
+             aria-orientation="vertical"
+             tabindex="0"></div>
+
+        <!-- Right: Lean column -->
+        <section id="lean-column" aria-label="Lean proof code">
+
+          <!-- Top: CodeMirror editor -->
+          <div id="lean-editor"
+               role="textbox"
+               aria-label="Lean code editor"
+               aria-multiline="true">
+            <!-- CodeMirror 6 mounts here -->
+          </div>
+
+          <!-- Horizontal resize handle between editor and tactic state -->
+          <div id="row-resize-handle"
+               class="resize-handle resize-handle--row"
+               role="separator"
+               aria-label="Resize proof editor and goal state"
+               aria-orientation="horizontal"
+               tabindex="0"></div>
+
+          <!-- Bottom: Tactic state panel -->
+          <div id="tactic-state-panel"
+               aria-label="Tactic state"
+               aria-live="polite">
+            <div class="tactic-panel-header">Tactic State</div>
+            <div id="tactic-state-content">
+              <div class="empty-state" id="tactic-empty-state">
+                <p>Click the gutter to place the tactic cursor.</p>
+              </div>
+              <div id="tactic-hypotheses"
+                   class="tactic-hypotheses"
+                   aria-label="Hypotheses"
+                   hidden>
+              </div>
+              <div id="tactic-goal-line"
+                   class="tactic-goal-line"
+                   aria-label="Goal"
+                   hidden>
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+      </main>
+
     </div>
+
+    <!-- Proof Assistant Popover (draggable + resizable) -->
+    <div id="popover"
+         role="dialog"
+         aria-label="Proof Assistant"
+         aria-modal="false"
+         hidden>
+      <div id="popover-header" class="popover-header">
+        <span class="popover-title">Proof Assistant</span>
+        <button id="popover-close"
+                type="button"
+                class="popover-close"
+                aria-label="Close Proof Assistant">
+          ×
+        </button>
+      </div>
+      <div id="popover-body"
+           class="popover-body"
+           role="log"
+           aria-label="Conversation history"
+           aria-live="polite">
+        <!-- Messages rendered by popover.js -->
+      </div>
+      <div class="popover-input-row">
+        <label for="popover-input" class="sr-only">Ask the Proof Assistant</label>
+        <textarea id="popover-input"
+                  class="popover-input"
+                  placeholder="Ask about this proof…"
+                  rows="2"
+                  aria-label="Ask the Proof Assistant"></textarea>
+        <button id="popover-send"
+                type="button"
+                class="popover-send"
+                aria-label="Send message">
+          Send
+        </button>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
