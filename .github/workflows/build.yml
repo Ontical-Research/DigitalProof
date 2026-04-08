@@ -26,6 +26,33 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Install elan
+        run: |
+          curl -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- --no-modify-path -y
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Lean toolchain and Mathlib
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            lean-project/.lake
+          key: lean-${{ hashFiles('lean-project/lean-toolchain', 'lean-project/lakefile.toml') }}
+          restore-keys: |
+            lean-
+
+      - name: Fetch Mathlib
+        working-directory: lean-project
+        run: lake update
+
+      - name: Download Mathlib cache
+        working-directory: lean-project
+        run: lake exe cache get
+
+      - name: Build Lean project
+        working-directory: lean-project
+        run: lake build
+
       - name: Install frontend dependencies
         run: npm ci
 

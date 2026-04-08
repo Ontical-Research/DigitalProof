@@ -3,7 +3,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
@@ -47,11 +47,12 @@ pub struct LspClient {
 
 impl LspClient {
     /// Spawn an LSP server process and return a client handle.
-    pub fn spawn(command: &str, args: &[&str]) -> Result<Self, String> {
-        info!("Spawning LSP server: {} {:?}", command, args);
+    pub fn spawn(command: &str, args: &[&str], cwd: &std::path::Path) -> Result<Self, String> {
+        info!("Spawning LSP server: {} {:?} (cwd: {:?})", command, args, cwd);
 
         let mut child = Command::new(command)
             .args(args)
+            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -190,7 +191,7 @@ impl LspClient {
 // ── Initialize handshake ──────────────────────────────────────────────
 
 /// Build the `initialize` request params.
-pub fn initialize_params() -> Value {
+pub fn initialize_params(root_uri: &str) -> Value {
     json!({
         "processId": std::process::id(),
         "capabilities": {
@@ -227,9 +228,20 @@ pub fn initialize_params() -> Value {
                 }
             }
         },
-        "rootUri": null,
-        "workspaceFolders": null,
+        "rootUri": root_uri,
+        "workspaceFolders": [{ "uri": root_uri, "name": "DigitalProof" }],
     })
+}
+
+/// Convert a filesystem path to a `file://` URI, percent-encoding spaces.
+pub fn path_to_file_uri(path: &std::path::Path) -> String {
+    let s = path.to_string_lossy();
+    // On Windows paths start with a drive letter; prepend an extra slash.
+    if cfg!(windows) {
+        format!("file:///{}", s.replace('\\', "/").replace(' ', "%20"))
+    } else {
+        format!("file://{}", s.replace(' ', "%20"))
+    }
 }
 
 /// Parse the semantic token legend from an initialize response.

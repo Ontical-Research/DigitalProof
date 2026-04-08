@@ -73,6 +73,70 @@ body {
   background-position: bottom;
 }
 
+/* Setup overlay */
+#setup-overlay {
+  position: fixed;
+  inset: 0;
+  background: #1e1e2e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+#setup-content {
+  width: 600px;
+  max-width: 90vw;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+#setup-content h2 {
+  font-size: 20px;
+  font-weight: 600;
+  color: #cdd6f4;
+}
+
+#setup-phase-label {
+  font-size: 13px;
+  color: #a6adc8;
+  min-height: 1.4em;
+}
+
+#setup-phase-label.setup-error {
+  color: #f38ba8;
+}
+
+#setup-progress-bar {
+  height: 6px;
+  background: #313244;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+#setup-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #a6e3a1;
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+#setup-log {
+  background: #181825;
+  border: 1px solid #313244;
+  border-radius: 4px;
+  padding: 10px 12px;
+  font-family: "JetBrains Mono", "SF Mono", "Fira Code", monospace;
+  font-size: 11px;
+  color: #6c7086;
+  height: 180px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
 /* Status bar */
 #status-bar {
   display: flex;

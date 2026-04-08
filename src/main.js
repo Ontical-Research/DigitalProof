@@ -222,4 +222,68 @@ async function initLsp() {
   }
 }
 
-initLsp();
+// ── Setup overlay ─────────────────────────────────────────────────────
+
+function showEditor() {
+  document.getElementById("setup-overlay").style.display = "none";
+  document.getElementById("editor").style.display = "";
+  document.getElementById("status-bar").style.display = "";
+}
+
+function showSetupOverlay() {
+  document.getElementById("setup-overlay").style.display = "";
+  document.getElementById("editor").style.display = "none";
+  document.getElementById("status-bar").style.display = "none";
+}
+
+function updateSetupUI(phase, message, progress_pct) {
+  const label = document.getElementById("setup-phase-label");
+  const fill = document.getElementById("setup-progress-fill");
+  const log = document.getElementById("setup-log");
+
+  label.textContent = message;
+  fill.style.width = `${progress_pct}%`;
+
+  // Append to log (keep last 200 lines)
+  const lines = log.textContent.split("\n");
+  lines.push(message);
+  if (lines.length > 200) lines.splice(0, lines.length - 200);
+  log.textContent = lines.join("\n");
+  log.scrollTop = log.scrollHeight;
+}
+
+function showSetupError(message) {
+  document.getElementById("setup-phase-label").textContent = `Error: ${message}`;
+  document.getElementById("setup-phase-label").classList.add("setup-error");
+}
+
+listen("setup-progress", (event) => {
+  const { phase, message, progress_pct } = event.payload;
+  updateSetupUI(phase, message, progress_pct);
+  if (phase === "ready") {
+    showEditor();
+    initLsp();
+  } else if (phase === "error") {
+    showSetupError(message);
+  }
+});
+
+// ── Startup ───────────────────────────────────────────────────────────
+
+async function startup() {
+  try {
+    const status = await invoke("get_setup_status");
+    if (status.complete) {
+      showEditor();
+      await initLsp();
+    } else {
+      showSetupOverlay();
+      await invoke("start_setup");
+    }
+  } catch (e) {
+    console.error("Startup failed:", e);
+    showSetupError(String(e));
+  }
+}
+
+startup();
