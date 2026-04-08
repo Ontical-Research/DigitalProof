@@ -7,8 +7,18 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="editor"></div>
-    <div id="status-bar">
+    <div id="setup-overlay">
+      <div id="setup-content">
+        <h2>Setting up DigitalProof</h2>
+        <p id="setup-phase-label">Checking installation...</p>
+        <div id="setup-progress-bar">
+          <div id="setup-progress-fill"></div>
+        </div>
+        <pre id="setup-log"></pre>
+      </div>
+    </div>
+    <div id="editor" style="display:none"></div>
+    <div id="status-bar" style="display:none">
       <span id="lsp-status">LSP: connecting...</span>
       <span id="cursor-pos"></span>
     </div>
