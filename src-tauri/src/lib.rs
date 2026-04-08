@@ -66,7 +66,6 @@ fn get_setup_status(app: AppHandle) -> SetupStatusResponse {
 async fn start_setup(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
 
-    // Prevent concurrent setup runs
     if state.setup_running.swap(true, Ordering::SeqCst) {
         return Err("Setup is already running".to_string());
     }
@@ -96,7 +95,6 @@ async fn start_lsp(app: AppHandle) -> Result<(), String> {
 
     let mut client = LspClient::spawn(&lean_str, &args_refs, &state.project_path)?;
 
-    // Send initialize
     app.emit("lsp-status", LspStatus {
         state: "".to_string(),
         message: format!("initializing ({})...", lean_str),
@@ -105,22 +103,21 @@ async fn start_lsp(app: AppHandle) -> Result<(), String> {
     let root_uri = state.root_uri();
     client.send_request("initialize", lsp::initialize_params(&root_uri)).await?;
 
-    // Channel to signal when initialize response arrives
     let (init_tx, init_rx) = std::sync::mpsc::channel::<()>();
 
-    // Start reading messages in a background thread
     let stdout = client.take_stdout()
         .ok_or("Failed to take LSP stdout")?;
 
     let token_types = client.token_types.clone();
-    let app_handle = app.clone();
+    let pending     = client.pending.clone();
+    let app_handle  = app.clone();
 
     std::thread::spawn(move || {
         let mut init_tx = Some(init_tx);
-        LspClient::read_messages(stdout, |msg| {
-            handle_lsp_message(&app_handle, &token_types, &msg);
+        LspClient::read_messages(stdout, pending, |msg| {
+            handle_lsp_message(&app_handle, &token_types, msg);
 
-            // Signal if this was the initialize response
+            // Signal when the initialize response arrives
             if msg.get("result").and_then(|r| r.get("capabilities")).is_some() {
                 if let Some(tx) = init_tx.take() {
                     let _ = tx.send(());
@@ -128,20 +125,17 @@ async fn start_lsp(app: AppHandle) -> Result<(), String> {
             }
         });
 
-        // If we get here, the LSP server died
         app_handle.emit("lsp-status", LspStatus {
             state: "error".to_string(),
             message: "server disconnected".to_string(),
         }).ok();
     });
 
-    // Store client
     {
         let mut lock = state.lsp_client.lock().await;
         *lock = Some(client);
     }
 
-    // Wait for initialize response (timeout after 10s)
     let received = tokio::task::spawn_blocking(move || {
         init_rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok()
     }).await.unwrap_or(false);
@@ -150,7 +144,6 @@ async fn start_lsp(app: AppHandle) -> Result<(), String> {
         return Err("LSP server did not respond to initialize within 10s".to_string());
     }
 
-    // Send initialized notification
     {
         let lock = state.lsp_client.lock().await;
         if let Some(client) = lock.as_ref() {
@@ -158,7 +151,6 @@ async fn start_lsp(app: AppHandle) -> Result<(), String> {
         }
     }
 
-    // Send didOpen for Scratch.lean
     {
         let lock = state.lsp_client.lock().await;
         if let Some(client) = lock.as_ref() {
@@ -184,13 +176,12 @@ async fn document_changed(app: AppHandle, content: String) -> Result<(), String>
     let lock = state.lsp_client.lock().await;
 
     let Some(client) = lock.as_ref() else {
-        return Ok(()); // LSP not connected yet, silently ignore
+        return Ok(());
     };
 
     let doc_uri = state.doc_uri();
     let version = state.doc_version.fetch_add(1, Ordering::SeqCst);
 
-    // Send didChange notification
     client.send_notification("textDocument/didChange", json!({
         "textDocument": {
             "uri": doc_uri,
@@ -201,7 +192,6 @@ async fn document_changed(app: AppHandle, content: String) -> Result<(), String>
         }],
     })).await?;
 
-    // Request semantic tokens
     client.send_request("textDocument/semanticTokens/full", json!({
         "textDocument": {
             "uri": doc_uri,
@@ -209,6 +199,34 @@ async fn document_changed(app: AppHandle, content: String) -> Result<(), String>
     })).await?;
 
     Ok(())
+}
+
+/// Query the tactic state at the given (0-indexed) line and character position.
+/// Sends a `$/lean/plainGoal` request to the Lean 4 LSP and returns the
+/// rendered goal string, or an empty string if none.
+#[tauri::command]
+async fn get_tactic_state(app: AppHandle, line: u32, col: u32) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let lock = state.lsp_client.lock().await;
+
+    let Some(client) = lock.as_ref() else {
+        return Err("LSP not connected".to_string());
+    };
+
+    let doc_uri = state.doc_uri();
+    let result = client.send_request_await("$/lean/plainGoal", json!({
+        "textDocument": { "uri": doc_uri },
+        "position": { "line": line, "character": col },
+    })).await?;
+
+    // The result is either null (no goal) or { "rendered": "..." }
+    let rendered = result
+        .get("rendered")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    Ok(rendered)
 }
 
 // ── Handle incoming LSP messages ──────────────────────────────────────
@@ -220,12 +238,9 @@ fn handle_lsp_message(
 ) {
     // Is it a response (has "id" and "result")?
     if let Some(result) = msg.get("result") {
-        // Check if this is the initialize response (has capabilities)
         if result.get("capabilities").is_some() {
             handle_initialize_response(app, token_types, result);
-        }
-        // Check if this is a semanticTokens response
-        else if let Some(data) = result.get("data") {
+        } else if let Some(data) = result.get("data") {
             handle_semantic_tokens_response(app, token_types, data);
         }
         return;
@@ -318,6 +333,7 @@ pub fn run() {
             start_setup,
             start_lsp,
             document_changed,
+            get_tactic_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DigitalProof");
